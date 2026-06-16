@@ -13,10 +13,12 @@ import json
 import subprocess
 from pathlib import Path
 
+from copy import deepcopy
+
 from .jobs import Job
 from .settings import settings
 from .stt import transcribe
-from .llm import clean_segments
+from .llm import clean_segments, infer_speaker_names
 
 
 async def run_pipeline(job: Job) -> None:
@@ -41,6 +43,13 @@ async def run_pipeline(job: Job) -> None:
         # 3) LLM
         job.emit("step", {"key": "llm", "state": "active"})
         cleaned = await clean_segments(raw_segments)
+
+        # 3b) inferência de nomes (custo baixo, mesma etapa para a UI)
+        name_map = await infer_speaker_names(cleaned)
+        if name_map:
+            cleaned = _apply_name_map(cleaned, name_map)
+            speakers = _apply_name_map_speakers(speakers, name_map)
+
         job.emit("step", {"key": "llm", "state": "done"})
 
         job.segments = cleaned
@@ -52,16 +61,7 @@ async def run_pipeline(job: Job) -> None:
             "speakers": speakers,
         })
 
-        # persiste resultado
-        (job.source_path.parent / "result.json").write_text(
-            json.dumps({
-                "duration": duration,
-                "segments": cleaned,
-                "speakers": speakers,
-                "filename": job.filename,
-            }, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        _save_result(job, duration, cleaned, speakers, raw_segments, name_map)
     except Exception as exc:
         job.status = "error"
         job.error = str(exc)
@@ -89,6 +89,50 @@ async def _extract_audio(src: Path, dst: Path) -> float:
         raise RuntimeError(f"ffmpeg falhou: {stderr.decode(errors='ignore')[-500:]}")
 
     return await _probe_duration(dst)
+
+
+def _apply_name_map(segments: list[dict], name_map: dict[str, str]) -> list[dict]:
+    out = deepcopy(segments)
+    for s in out:
+        original = s["speaker"]
+        new = name_map.get(original)
+        if new and new != original:
+            s["speaker_id"] = original  # preserva id do STT
+            s["speaker"] = new
+    return out
+
+
+def _apply_name_map_speakers(speakers: list[dict], name_map: dict[str, str]) -> list[dict]:
+    out = deepcopy(speakers)
+    for sp in out:
+        original = sp["name"]
+        new = name_map.get(original)
+        if new and new != original:
+            sp["id"] = original
+            sp["name"] = new
+    return out
+
+
+def _save_result(
+    job: Job,
+    duration: float,
+    cleaned: list[dict],
+    speakers: list[dict],
+    raw_segments: list[dict],
+    name_map: dict[str, str],
+) -> None:
+    payload = {
+        "duration": duration,
+        "segments": cleaned,
+        "speakers": speakers,
+        "raw_segments": raw_segments,   # base para reprocessamento barato
+        "name_map": name_map,
+        "filename": job.filename,
+    }
+    (job.source_path.parent / "result.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 async def _probe_duration(path: Path) -> float:

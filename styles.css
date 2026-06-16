@@ -1,5 +1,5 @@
 /* ============================================================
-   ATALIA — protótipo de UI
+   CHAMPOLLION — UI
    Tema: dark sofisticado · acentos violeta · glass · grid sutil
    ============================================================ */
 
@@ -483,6 +483,26 @@ main {
   color: var(--muted);
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
+}
+.legend-pill .legend-name {
+  cursor: text;
+  border-bottom: 1px dashed transparent;
+  transition: border-color var(--t-fast), color var(--t-fast);
+}
+.legend-pill:hover .legend-name {
+  border-bottom-color: var(--border-strong);
+  color: var(--text);
+}
+.legend-pill .legend-input {
+  background: var(--bg-2);
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  width: 140px;
 }
 
 /* timeline */

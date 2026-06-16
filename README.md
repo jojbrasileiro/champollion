@@ -1,4 +1,4 @@
-# Atalia — Transcritor de Consultoria
+# Champollion — Transcritor de Consultoria
 
 MVP local. Frontend estático + backend FastAPI orquestrando FFmpeg → Deepgram → OpenRouter.
 
@@ -39,12 +39,6 @@ Chaves:
 
 Na primeira execução o script cria `.venv`, instala deps e copia `.env.example` → `.env`.
 Edite `.env` com suas chaves e rode de novo.
-
-## Modos do frontend
-
-- **Servido pelo backend** (http://localhost:8000): pipeline real (Deepgram + OpenRouter).
-- **Aberto direto** (`open index.html` via file://): modo mock — mostra a UX com transcrição simulada.
-- O botão **Carregar exemplo** é sempre mock — não consome créditos de API.
 
 ## Fluxo
 

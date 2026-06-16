@@ -20,10 +20,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from .jobs import store
+from .llm import clean_segments, infer_speaker_names
 from .pipeline import run_pipeline
 from .settings import settings
 
-app = FastAPI(title="Atalia", version="0.1.0")
+app = FastAPI(title="Champollion", version="0.1.0")
 
 FRONT_DIR = settings.PROJECT_ROOT
 
@@ -115,6 +116,54 @@ async def stream_events(job_id: str, request: Request):
             "Connection": "keep-alive",
         },
     )
+
+
+@app.post("/api/jobs/{job_id}/reprocess")
+async def reprocess(job_id: str):
+    """Re-roda APENAS o LLM (clean + inferência de nomes) sobre raw_segments
+    salvos em disco. Não chama Deepgram de novo."""
+    result_path = settings.DATA_DIR / job_id / "result.json"
+    if not result_path.exists():
+        raise HTTPException(404, "Resultado anterior não encontrado")
+
+    data = json.loads(result_path.read_text(encoding="utf-8"))
+    raw_segments = data.get("raw_segments")
+    if not raw_segments:
+        raise HTTPException(
+            409,
+            "Este job não tem raw_segments salvos. Faça upload novamente para reprocessar."
+        )
+
+    cleaned = await clean_segments(raw_segments)
+    name_map = await infer_speaker_names(cleaned)
+
+    if name_map:
+        from .pipeline import _apply_name_map, _apply_name_map_speakers
+        cleaned = _apply_name_map(cleaned, name_map)
+        speakers = _apply_name_map_speakers(data.get("speakers", []), name_map)
+    else:
+        speakers = data.get("speakers", [])
+
+    payload = {
+        **data,
+        "segments": cleaned,
+        "speakers": speakers,
+        "name_map": name_map,
+    }
+    result_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # atualiza o job em memória se ainda estiver lá
+    job = store.get(job_id)
+    if job:
+        job.segments = cleaned
+        job.speakers = speakers
+
+    return {
+        "duration": data.get("duration"),
+        "segments": cleaned,
+        "speakers": speakers,
+        "name_map": name_map,
+    }
 
 
 @app.get("/api/jobs/{job_id}/video")
