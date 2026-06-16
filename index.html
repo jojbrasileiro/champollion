@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Transcritor de Consultoria — MVP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div class="bg-gradient"></div>
+<div class="bg-grid"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6l4 4M5 19l4-4m6-6l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <div class="brand-name">Atalia<span class="brand-dot">.</span></div>
+      <div class="brand-tag">transcritor de consultoria</div>
+    </div>
+  </div>
+  <nav class="topnav">
+    <span class="chip chip-live"><span class="dot"></span> MVP local</span>
+    <button class="btn-ghost" id="btn-demo">Carregar exemplo</button>
+  </nav>
+</header>
+
+<main>
+
+  <!-- ======================= TELA 1: UPLOAD ======================= -->
+  <section class="screen screen-upload" id="screen-upload">
+    <div class="hero">
+      <div class="hero-eyebrow">v0.1 · protótipo de interface</div>
+      <h1 class="hero-title">
+        Transforme reuniões em <span class="grad-text">atas estruturadas</span><br/>
+        com vídeo navegável por clique.
+      </h1>
+      <p class="hero-sub">
+        Faça upload de uma gravação. Devolvemos a transcrição limpa, com diarização,
+        e cada parágrafo se torna um atalho para o segundo exato no vídeo.
+      </p>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="file-input" accept="video/*" hidden />
+      <div class="dropzone-inner">
+        <div class="dropzone-icon">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </div>
+        <div class="dropzone-title">Arraste seu vídeo aqui</div>
+        <div class="dropzone-sub">ou <button class="link-btn" id="btn-pick">selecione um arquivo</button> · MP4, MOV, MKV, WEBM</div>
+        <div class="dropzone-meta">
+          <span>· Áudio extraído localmente</span>
+          <span>· Transcrição via Deepgram / Groq</span>
+          <span>· Formatação via OpenRouter</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="features">
+      <div class="feature">
+        <div class="feature-num">01</div>
+        <div class="feature-title">Diarização nativa</div>
+        <div class="feature-desc">Quem falou o quê, com confiança por trecho.</div>
+      </div>
+      <div class="feature">
+        <div class="feature-num">02</div>
+        <div class="feature-title">Vídeo clicável</div>
+        <div class="feature-desc">Clique no parágrafo, pulamos para o segundo exato.</div>
+      </div>
+      <div class="feature">
+        <div class="feature-num">03</div>
+        <div class="feature-title">Ata de consultoria</div>
+        <div class="feature-desc">Vícios removidos, jargões preservados, pronto para enviar.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= TELA 2: PROCESSAMENTO ======================= -->
+  <section class="screen screen-processing" id="screen-processing" hidden>
+    <div class="processing-card">
+      <div class="processing-head">
+        <div class="processing-file">
+          <div class="processing-thumb"><span id="proc-ext">MP4</span></div>
+          <div>
+            <div class="processing-name" id="proc-name">reuniao-cliente.mp4</div>
+            <div class="processing-meta" id="proc-meta">— · —</div>
+          </div>
+        </div>
+        <div class="processing-pct" id="proc-pct">0%</div>
+      </div>
+
+      <div class="progress">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+
+      <ol class="steps" id="steps">
+        <li class="step" data-key="upload">
+          <span class="step-dot"></span>
+          <div class="step-body">
+            <div class="step-title">Recebendo arquivo</div>
+            <div class="step-desc">Validando container e duração</div>
+          </div>
+          <span class="step-status">aguardando</span>
+        </li>
+        <li class="step" data-key="audio">
+          <span class="step-dot"></span>
+          <div class="step-body">
+            <div class="step-title">Extraindo áudio</div>
+            <div class="step-desc">FFmpeg · conversão para MP3 16 kHz mono</div>
+          </div>
+          <span class="step-status">aguardando</span>
+        </li>
+        <li class="step" data-key="stt">
+          <span class="step-dot"></span>
+          <div class="step-body">
+            <div class="step-title">Transcrevendo</div>
+            <div class="step-desc">Speech-to-Text · diarização e timestamps</div>
+          </div>
+          <span class="step-status">aguardando</span>
+        </li>
+        <li class="step" data-key="llm">
+          <span class="step-dot"></span>
+          <div class="step-body">
+            <div class="step-title">Formatando ata</div>
+            <div class="step-desc">LLM · limpeza preservando timestamps</div>
+          </div>
+          <span class="step-status">aguardando</span>
+        </li>
+      </ol>
+
+      <div class="processing-foot">
+        <span class="muted" id="proc-elapsed">00:00</span>
+        <button class="btn-ghost" id="btn-cancel">cancelar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= TELA 3: RESULTADO ======================= -->
+  <section class="screen screen-result" id="screen-result" hidden>
+
+    <div class="result-head">
+      <div>
+        <div class="result-eyebrow">Ata gerada</div>
+        <h2 class="result-title" id="result-title">Reunião de kickoff — Cliente X</h2>
+        <div class="result-meta">
+          <span id="result-duration">— min</span>
+          <span class="sep">·</span>
+          <span id="result-speakers">— interlocutores</span>
+          <span class="sep">·</span>
+          <span id="result-segments">— blocos</span>
+        </div>
+      </div>
+      <div class="result-actions">
+        <button class="btn-secondary" id="btn-copy">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          copiar texto
+        </button>
+        <button class="btn-secondary" id="btn-txt">.txt</button>
+        <button class="btn-secondary" id="btn-docx">.docx</button>
+        <button class="btn-primary" id="btn-new">novo upload</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <!-- Coluna esquerda: vídeo -->
+      <div class="player-col">
+        <div class="player-frame">
+          <video id="player" controls></video>
+          <div class="player-overlay" id="player-overlay">
+            <div class="speaker-badge" id="now-speaker">—</div>
+            <div class="now-time" id="now-time">00:00</div>
+          </div>
+        </div>
+
+        <div class="speaker-legend" id="speaker-legend"></div>
+
+        <div class="timeline-card">
+          <div class="timeline-head">
+            <span>linha do tempo</span>
+            <span class="muted" id="tl-duration">00:00</span>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </div>
+      </div>
+
+      <!-- Coluna direita: transcrição -->
+      <div class="transcript-col">
+        <div class="transcript-toolbar">
+          <div class="search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" id="search" placeholder="buscar na transcrição…" />
+          </div>
+          <div class="toolbar-toggles">
+            <button class="toggle active" data-toggle="timestamps">timestamps</button>
+            <button class="toggle active" data-toggle="autoscroll">auto-scroll</button>
+          </div>
+        </div>
+
+        <div class="transcript" id="transcript"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footbar">
+  <div>Atalia · protótipo de UI · sem chamadas reais às APIs</div>
+  <div class="muted">arquitetura: Streamlit/HTML + FFmpeg · Deepgram · OpenRouter</div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
