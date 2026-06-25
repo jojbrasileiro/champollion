@@ -3,6 +3,7 @@ Cliente Deepgram (Nova-2) com diarização.
 Devolve segmentos no formato canônico do projeto:
   {id, start, end, speaker, text}
 """
+import asyncio
 from pathlib import Path
 
 import httpx
@@ -10,6 +11,9 @@ import httpx
 from .settings import settings
 
 DEEPGRAM_URL = "https://api.deepgram.com/v1/listen"
+
+# códigos que vale tentar de novo (transientes)
+_RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
 
 
 async def transcribe(audio_path: Path) -> tuple[list[dict], list[dict]]:
@@ -30,18 +34,46 @@ async def transcribe(audio_path: Path) -> tuple[list[dict], list[dict]]:
         "Content-Type": "audio/mpeg",
     }
 
-    async with httpx.AsyncClient(timeout=600.0) as client:
-        with audio_path.open("rb") as f:
-            resp = await client.post(
-                DEEPGRAM_URL,
-                params=params,
-                headers=headers,
-                content=f.read(),
-            )
-    resp.raise_for_status()
-    data = resp.json()
+    # ler bytes uma vez; reusar entre tentativas
+    body = audio_path.read_bytes()
 
+    data = await _post_with_retry(params, headers, body)
     return _parse_deepgram(data)
+
+
+async def _post_with_retry(params: dict, headers: dict, body: bytes) -> dict:
+    """Tenta enviar e tratar transitórios (408/429/5xx). Configurável via
+    STT_MAX_RETRIES (0 desliga retry). Falhas sem processamento NÃO são cobradas
+    pelo Deepgram."""
+    max_retries = max(0, settings.STT_MAX_RETRIES)
+    last_exc: Exception | None = None
+    delay = 2.0
+    for attempt in range(max_retries + 1):
+        try:
+            async with httpx.AsyncClient(timeout=600.0) as client:
+                resp = await client.post(
+                    DEEPGRAM_URL,
+                    params=params,
+                    headers=headers,
+                    content=body,
+                )
+            if resp.status_code in _RETRY_STATUS:
+                raise httpx.HTTPStatusError(
+                    f"Deepgram {resp.status_code}", request=resp.request, response=resp,
+                )
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+            last_exc = exc
+            if attempt == max_retries:
+                break
+            print(
+                f"[stt] tentativa {attempt + 1}/{max_retries + 1} falhou ({exc}); "
+                f"retry em {delay:.0f}s (Deepgram não cobra falhas)"
+            )
+            await asyncio.sleep(delay)
+            delay *= 2
+    raise last_exc if last_exc else RuntimeError("falha desconhecida no STT")
 
 
 def _parse_deepgram(data: dict) -> tuple[list[dict], list[dict]]:

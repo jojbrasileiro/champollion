@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Transcritor de Consultoria — MVP</title>
+<title>Champollion · transcritor de consultoria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -14,209 +14,295 @@
 <div class="bg-gradient"></div>
 <div class="bg-grid"></div>
 
-<header class="topbar">
-  <div class="brand">
-    <div class="brand-mark">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-        <path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6l4 4M5 19l4-4m6-6l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-    </div>
-    <div class="brand-text">
-      <div class="brand-name">Champollion<span class="brand-dot">.</span></div>
-      <div class="brand-tag">transcritor de consultoria</div>
-    </div>
-  </div>
-  <nav class="topnav">
-    <span class="chip chip-live"><span class="dot"></span> MVP local</span>
-  </nav>
-</header>
-
-<main>
-
-  <!-- ======================= TELA 1: UPLOAD ======================= -->
-  <section class="screen screen-upload" id="screen-upload">
-    <div class="hero">
-      <h1 class="hero-title">
-        Transforme reuniões em <span class="grad-text">atas estruturadas</span><br/>
-        com vídeo navegável por clique.
-      </h1>
-      <p class="hero-sub">
-        Faça upload de uma gravação. Devolvemos a transcrição limpa, com diarização,
-        e cada parágrafo se torna um atalho para o segundo exato no vídeo.
-      </p>
-    </div>
-
-    <div class="dropzone" id="dropzone">
-      <input type="file" id="file-input" accept="video/*" hidden />
-      <div class="dropzone-inner">
-        <div class="dropzone-icon">
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
-        </div>
-        <div class="dropzone-title">Arraste seu vídeo aqui</div>
-        <div class="dropzone-sub">ou <button class="link-btn" id="btn-pick">selecione um arquivo</button> · MP4, MOV, MKV, WEBM</div>
-        <div class="dropzone-meta">
-          <span>· Áudio extraído localmente</span>
-          <span>· Transcrição via Deepgram / Groq</span>
-          <span>· Formatação via OpenRouter</span>
-        </div>
+<!-- ======================= LOGIN OVERLAY ======================= -->
+<div class="auth-overlay" id="auth-overlay" hidden>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-mark">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6l4 4M5 19l4-4m6-6l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
       </div>
-    </div>
-
-    <div class="features">
-      <div class="feature">
-        <div class="feature-num">01</div>
-        <div class="feature-title">Diarização nativa</div>
-        <div class="feature-desc">Quem falou o quê, com confiança por trecho.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-num">02</div>
-        <div class="feature-title">Vídeo clicável</div>
-        <div class="feature-desc">Clique no parágrafo, pulamos para o segundo exato.</div>
-      </div>
-      <div class="feature">
-        <div class="feature-num">03</div>
-        <div class="feature-title">Ata de consultoria</div>
-        <div class="feature-desc">Vícios removidos, jargões preservados, pronto para enviar.</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======================= TELA 2: PROCESSAMENTO ======================= -->
-  <section class="screen screen-processing" id="screen-processing" hidden>
-    <div class="processing-card">
-      <div class="processing-head">
-        <div class="processing-file">
-          <div class="processing-thumb"><span id="proc-ext">MP4</span></div>
-          <div>
-            <div class="processing-name" id="proc-name">reuniao-cliente.mp4</div>
-            <div class="processing-meta" id="proc-meta">— · —</div>
-          </div>
-        </div>
-        <div class="processing-pct" id="proc-pct">0%</div>
-      </div>
-
-      <div class="progress">
-        <div class="progress-bar" id="progress-bar"></div>
-      </div>
-
-      <ol class="steps" id="steps">
-        <li class="step" data-key="upload">
-          <span class="step-dot"></span>
-          <div class="step-body">
-            <div class="step-title">Recebendo arquivo</div>
-            <div class="step-desc">Validando container e duração</div>
-          </div>
-          <span class="step-status">aguardando</span>
-        </li>
-        <li class="step" data-key="audio">
-          <span class="step-dot"></span>
-          <div class="step-body">
-            <div class="step-title">Extraindo áudio</div>
-            <div class="step-desc">FFmpeg · conversão para MP3 16 kHz mono</div>
-          </div>
-          <span class="step-status">aguardando</span>
-        </li>
-        <li class="step" data-key="stt">
-          <span class="step-dot"></span>
-          <div class="step-body">
-            <div class="step-title">Transcrevendo</div>
-            <div class="step-desc">Speech-to-Text · diarização e timestamps</div>
-          </div>
-          <span class="step-status">aguardando</span>
-        </li>
-        <li class="step" data-key="llm">
-          <span class="step-dot"></span>
-          <div class="step-body">
-            <div class="step-title">Formatando ata</div>
-            <div class="step-desc">LLM · limpeza preservando timestamps</div>
-          </div>
-          <span class="step-status">aguardando</span>
-        </li>
-      </ol>
-
-      <div class="processing-foot">
-        <span class="muted" id="proc-elapsed">00:00</span>
-        <button class="btn-ghost" id="btn-cancel">cancelar</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======================= TELA 3: RESULTADO ======================= -->
-  <section class="screen screen-result" id="screen-result" hidden>
-
-    <div class="result-head">
       <div>
-        <div class="result-eyebrow">Ata gerada</div>
-        <h2 class="result-title" id="result-title">Reunião de kickoff — Cliente X</h2>
-        <div class="result-meta">
-          <span id="result-duration">— min</span>
-          <span class="sep">·</span>
-          <span id="result-speakers">— interlocutores</span>
-          <span class="sep">·</span>
-          <span id="result-segments">— blocos</span>
-        </div>
+        <div class="brand-name">Champollion<span class="brand-dot">.</span></div>
+        <div class="brand-tag">transcritor de consultoria</div>
       </div>
-      <div class="result-actions">
-        <button class="btn-secondary" id="btn-copy">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          copiar texto
+    </div>
+    <h2 class="auth-title">entrar</h2>
+    <form id="auth-form" class="auth-form" autocomplete="on">
+      <label class="auth-field">
+        <span>e-mail</span>
+        <input type="email" id="auth-email" required autocomplete="username" />
+      </label>
+      <label class="auth-field">
+        <span>senha</span>
+        <input type="password" id="auth-password" required autocomplete="current-password" />
+      </label>
+      <div class="auth-error" id="auth-error" hidden></div>
+      <button type="submit" class="btn-primary auth-submit" id="auth-submit">entrar</button>
+    </form>
+    <div class="auth-hint">apenas administradores criam contas — fale com o seu admin</div>
+  </div>
+</div>
+
+<!-- ======================= SHELL: sidebar + main ======================= -->
+<div class="shell" id="shell" hidden>
+
+  <!-- ============= SIDEBAR ============= -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6l4 4M5 19l4-4m6-6l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">Champollion<span class="brand-dot">.</span></div>
+        <div class="brand-tag">transcritor</div>
+      </div>
+    </div>
+
+    <button class="btn-newjob" id="btn-new-job">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19"/>
+        <line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      nova transcrição
+    </button>
+
+    <div class="sidebar-jobs" id="sidebar-jobs">
+      <div class="sidebar-empty">suas transcrições aparecem aqui</div>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="user-pill" id="user-pill">
+        <div class="user-avatar" id="user-avatar">·</div>
+        <div class="user-info">
+          <div class="user-email" id="user-email">—</div>
+          <div class="user-meta">expiração 24h por job</div>
+        </div>
+        <button class="btn-logout" id="btn-logout" title="sair">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
         </button>
-        <button class="btn-secondary" id="btn-txt">.txt</button>
-        <button class="btn-secondary" id="btn-docx">.docx</button>
-        <button class="btn-primary" id="btn-new">novo upload</button>
       </div>
     </div>
+  </aside>
 
-    <div class="workspace">
-      <!-- Coluna esquerda: vídeo -->
-      <div class="player-col">
-        <div class="player-frame">
-          <video id="player" controls></video>
-          <div class="player-overlay" id="player-overlay">
-            <div class="speaker-badge" id="now-speaker">—</div>
-            <div class="now-time" id="now-time">00:00</div>
+  <!-- ============= MAIN ============= -->
+  <main class="main-area">
+
+    <!-- ======================= TELA 1: UPLOAD ======================= -->
+    <section class="screen screen-upload" id="screen-upload">
+      <div class="hero">
+        <h1 class="hero-title">
+          Transforme reuniões em <span class="grad-text">atas estruturadas</span><br/>
+          com vídeo navegável por clique.
+        </h1>
+        <p class="hero-sub">
+          Faça upload de uma gravação. Devolvemos a transcrição limpa, com diarização,
+          e cada parágrafo se torna um atalho para o segundo exato no vídeo.
+        </p>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept="video/*" hidden />
+        <div class="dropzone-inner">
+          <div class="dropzone-icon">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
           </div>
-        </div>
-
-        <div class="speaker-legend" id="speaker-legend"></div>
-
-        <div class="timeline-card">
-          <div class="timeline-head">
-            <span>linha do tempo</span>
-            <span class="muted" id="tl-duration">00:00</span>
+          <div class="dropzone-title">Arraste seu vídeo aqui</div>
+          <div class="dropzone-sub">ou <button class="link-btn" id="btn-pick">selecione um arquivo</button> · MP4, MOV, MKV, WEBM</div>
+          <div class="dropzone-meta">
+            <span>· Áudio extraído localmente</span>
+            <span>· Transcrição via AssemblyAI</span>
+            <span>· Formatação via OpenRouter</span>
           </div>
-          <div class="timeline" id="timeline"></div>
         </div>
       </div>
 
-      <!-- Coluna direita: transcrição -->
-      <div class="transcript-col">
-        <div class="transcript-toolbar">
-          <div class="search-wrap">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-            <input type="text" id="search" placeholder="buscar na transcrição…" />
+      <div class="features">
+        <div class="feature">
+          <div class="feature-num">01</div>
+          <div class="feature-title">Diarização nativa</div>
+          <div class="feature-desc">Quem falou o quê, com confiança por trecho.</div>
+        </div>
+        <div class="feature">
+          <div class="feature-num">02</div>
+          <div class="feature-title">Vídeo clicável</div>
+          <div class="feature-desc">Clique no parágrafo, pulamos para o segundo exato.</div>
+        </div>
+        <div class="feature">
+          <div class="feature-num">03</div>
+          <div class="feature-title">Ata de consultoria</div>
+          <div class="feature-desc">Vícios removidos, jargões preservados, pronto para enviar.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= TELA 2: PROCESSAMENTO ======================= -->
+    <section class="screen screen-processing" id="screen-processing" hidden>
+      <div class="processing-card">
+        <div class="processing-head">
+          <div class="processing-file">
+            <div class="processing-thumb"><span id="proc-ext">MP4</span></div>
+            <div>
+              <div class="processing-name" id="proc-name">reuniao-cliente.mp4</div>
+              <div class="processing-meta" id="proc-meta">— · —</div>
+            </div>
           </div>
-          <div class="toolbar-toggles">
-            <button class="toggle active" data-toggle="timestamps">timestamps</button>
-            <button class="toggle active" data-toggle="autoscroll">auto-scroll</button>
+          <div class="processing-pct" id="proc-pct">0%</div>
+        </div>
+
+        <div class="progress">
+          <div class="progress-bar" id="progress-bar"></div>
+        </div>
+
+        <ol class="steps" id="steps">
+          <li class="step" data-key="upload">
+            <span class="step-dot"></span>
+            <div class="step-body">
+              <div class="step-title">Recebendo arquivo</div>
+              <div class="step-desc">Validando container e duração</div>
+            </div>
+            <span class="step-status">aguardando</span>
+          </li>
+          <li class="step" data-key="audio">
+            <span class="step-dot"></span>
+            <div class="step-body">
+              <div class="step-title">Extraindo áudio</div>
+              <div class="step-desc">FFmpeg · conversão para MP3 16 kHz mono</div>
+            </div>
+            <span class="step-status">aguardando</span>
+          </li>
+          <li class="step" data-key="stt">
+            <span class="step-dot"></span>
+            <div class="step-body">
+              <div class="step-title">Transcrevendo</div>
+              <div class="step-desc">Speech-to-Text · diarização e timestamps</div>
+            </div>
+            <span class="step-status">aguardando</span>
+          </li>
+          <li class="step" data-key="llm">
+            <span class="step-dot"></span>
+            <div class="step-body">
+              <div class="step-title">Formatando ata</div>
+              <div class="step-desc">LLM · limpeza preservando timestamps</div>
+            </div>
+            <span class="step-status">aguardando</span>
+          </li>
+        </ol>
+
+        <div class="processing-foot">
+          <span class="muted" id="proc-elapsed">00:00</span>
+          <span class="muted">processamento em segundo plano · você pode fechar a aba</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= TELA 3: RESULTADO ======================= -->
+    <section class="screen screen-result" id="screen-result" hidden>
+
+      <div class="result-head">
+        <div>
+          <div class="result-eyebrow">Ata gerada</div>
+          <h2 class="result-title" id="result-title" title="clique para renomear">—</h2>
+          <div class="result-meta">
+            <span id="result-duration">—</span>
+            <span class="sep">·</span>
+            <span id="result-speakers">—</span>
+            <span class="sep">·</span>
+            <span id="result-segments">—</span>
+            <span class="sep">·</span>
+            <span id="result-processed" class="processed-badge" hidden>—</span>
+            <span class="sep" id="result-processed-sep" hidden>·</span>
+            <span id="result-expiry" class="expiry-badge">—</span>
+          </div>
+        </div>
+        <div class="result-actions">
+          <button class="btn-secondary" id="btn-copy">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            copiar texto
+          </button>
+          <button class="btn-secondary" id="btn-txt">.txt</button>
+          <button class="btn-secondary" id="btn-docx">.docx</button>
+          <button class="btn-danger" id="btn-delete" title="excluir">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1.5 14a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <div class="player-col">
+          <div class="player-frame">
+            <video id="player" controls></video>
+            <div class="player-overlay" id="player-overlay">
+              <div class="speaker-badge" id="now-speaker">—</div>
+              <div class="now-time" id="now-time">00:00</div>
+            </div>
+          </div>
+
+          <div class="speaker-legend" id="speaker-legend"></div>
+
+          <div class="timeline-card">
+            <div class="timeline-head">
+              <span>linha do tempo</span>
+              <div class="timeline-actions">
+                <button type="button" class="btn-mini" id="btn-detect-trim" title="LLM sugere início e fim da entrevista">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 14.5L3 21l6.5-1.5"/><path d="M14.5 9.5L21 3l-1.5 6.5"/><path d="M9.5 14.5L19.5 4.5"/></svg>
+                  detectar limites
+                </button>
+                <button type="button" class="btn-mini" id="btn-reset-trim" hidden title="remover corte">
+                  limpar corte
+                </button>
+                <span class="muted" id="tl-duration">00:00</span>
+              </div>
+            </div>
+            <div class="timeline" id="timeline">
+              <div class="tl-veil tl-veil-start" id="tl-veil-start" hidden></div>
+              <div class="tl-veil tl-veil-end" id="tl-veil-end" hidden></div>
+              <div class="tl-handle tl-handle-start" id="tl-handle-start" hidden>
+                <span class="tl-handle-label" id="tl-handle-start-label">00:00</span>
+              </div>
+              <div class="tl-handle tl-handle-end" id="tl-handle-end" hidden>
+                <span class="tl-handle-label" id="tl-handle-end-label">00:00</span>
+              </div>
+            </div>
+            <div class="trim-banner" id="trim-banner" hidden>
+              <span class="trim-banner-text" id="trim-banner-text">—</span>
+              <div class="trim-banner-actions">
+                <button type="button" class="btn-mini btn-primary-mini" id="btn-trim-apply">aplicar</button>
+                <button type="button" class="btn-mini" id="btn-trim-dismiss">dispensar</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="transcript" id="transcript"></div>
+        <div class="transcript-col">
+          <div class="transcript-toolbar">
+            <div class="search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="search" placeholder="buscar na transcrição…" />
+            </div>
+            <div class="toolbar-toggles">
+              <button class="toggle active" data-toggle="timestamps">timestamps</button>
+              <button class="toggle active" data-toggle="autoscroll">auto-scroll</button>
+            </div>
+          </div>
+          <div class="transcript" id="transcript"></div>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-</main>
-
-<footer class="footbar">
-  <div>Champollion · transcritor de consultoria</div>
-  <div class="muted">FFmpeg · Deepgram · OpenRouter</div>
-</footer>
+  </main>
+</div>
 
 <script src="app.js"></script>
 </body>

@@ -6,9 +6,20 @@ load_dotenv()
 
 
 class Settings:
+    # STT primário (modo equilibrado) — AssemblyAI Universal
+    ASSEMBLYAI_API_KEY: str = os.getenv("ASSEMBLYAI_API_KEY", "")
+    ASSEMBLYAI_MODEL: str = os.getenv("ASSEMBLYAI_MODEL", "universal-3-pro")
+
+    # STT legado, mantido como fallback opcional
     DEEPGRAM_API_KEY: str = os.getenv("DEEPGRAM_API_KEY", "")
-    DEEPGRAM_MODEL: str = os.getenv("DEEPGRAM_MODEL", "nova-2")
-    STT_LANGUAGE: str = os.getenv("STT_LANGUAGE", "pt-BR")
+    DEEPGRAM_MODEL: str = os.getenv("DEEPGRAM_MODEL", "nova-3")
+
+    # Whisper para o modo "rápido"
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "whisper-large-v3-turbo")
+
+    # Whisper espera "pt", AssemblyAI espera "pt", Deepgram aceita "pt-BR"
+    STT_LANGUAGE: str = os.getenv("STT_LANGUAGE", "pt")
 
     OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
     OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.1-70b-instruct")
@@ -17,7 +28,14 @@ class Settings:
 
     DATA_DIR: Path = Path(os.getenv("DATA_DIR", "./data")).resolve()
     FFMPEG_BIN: str = os.getenv("FFMPEG_BIN", "ffmpeg")
+
+    # LLM: batches paralelos com concorrência limitada (preservado)
     LLM_BATCH_SIZE: int = int(os.getenv("LLM_BATCH_SIZE", "25"))
+    LLM_CONCURRENCY: int = int(os.getenv("LLM_CONCURRENCY", "5"))
+
+    # STT: retry para transientes (408/429/5xx). 0 desliga.
+    # Deepgram não cobra requisições que não foram processadas.
+    STT_MAX_RETRIES: int = int(os.getenv("STT_MAX_RETRIES", "2"))
 
     PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 

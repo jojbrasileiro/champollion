@@ -10,6 +10,8 @@ class Job:
     id: str
     filename: str
     source_path: Path
+    user_id: int = 0
+    quality_mode: str = "equilibrado"   # rapido | equilibrado | alta
     audio_path: Optional[Path] = None
     duration: float = 0.0
     status: str = "queued"  # queued | processing | done | error
@@ -33,14 +35,29 @@ class JobStore:
     def __init__(self) -> None:
         self._jobs: dict[str, Job] = {}
 
-    def create(self, filename: str, source_path: Path) -> Job:
+    def create(
+        self,
+        filename: str,
+        source_path: Path,
+        user_id: int = 0,
+        quality_mode: str = "equilibrado",
+    ) -> Job:
         job_id = uuid.uuid4().hex[:12]
-        job = Job(id=job_id, filename=filename, source_path=source_path)
+        job = Job(
+            id=job_id, filename=filename, source_path=source_path,
+            user_id=user_id, quality_mode=quality_mode,
+        )
         self._jobs[job_id] = job
         return job
 
     def get(self, job_id: str) -> Optional[Job]:
         return self._jobs.get(job_id)
+
+    def register(self, job: Job) -> Job:
+        """Insere um Job já construído (id pré-definido). Usado pelo reprocess
+        quando o job não está mais em memória mas existe em disco."""
+        self._jobs[job.id] = job
+        return job
 
 
 store = JobStore()
