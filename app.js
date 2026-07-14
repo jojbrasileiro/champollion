@@ -188,11 +188,7 @@ authForm.addEventListener('submit', async (e) => {
 
 btnLogout.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' });
-  me = null;
-  jobs = [];
-  currentJob = null;
-  history.replaceState(null, '', location.pathname);
-  showLogin();
+  location.reload();
 });
 
 // ============================================================

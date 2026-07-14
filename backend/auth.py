@@ -58,6 +58,18 @@ def authenticate(email: str, password: str) -> Optional[dict]:
     return user
 
 
+# Link público sem tela de login: todo visitante vira este usuário fixo.
+_DEFAULT_EMAIL = "cliente@champollion.test"
+
+
+def get_or_create_default_user() -> dict:
+    user = get_user_by_email(_DEFAULT_EMAIL)
+    if user:
+        return user
+    create_user(_DEFAULT_EMAIL, secrets.token_urlsafe(32))
+    return get_user_by_email(_DEFAULT_EMAIL)
+
+
 # ---------- sessões ----------
 def create_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
@@ -77,22 +89,27 @@ def delete_session(token: str) -> None:
         c.execute("DELETE FROM sessions WHERE token = ?", (token,))
 
 
-def current_user(cmp_session: Optional[str] = Cookie(default=None)) -> dict:
-    """Dependency do FastAPI. Levanta 401 se sem cookie ou sessão expirada."""
-    if not cmp_session:
-        raise HTTPException(401, "Não autenticado")
+def current_user(
+    response: Response, cmp_session: Optional[str] = Cookie(default=None)
+) -> dict:
+    """Dependency do FastAPI. Sem cookie válido, provisiona sessão do usuário
+    padrão em vez de exigir login — o app é distribuído como link público."""
     now = int(time.time())
-    with get_conn() as c:
-        row = c.execute(
-            """SELECT u.id, u.email, u.created_at
-               FROM sessions s
-               JOIN users u ON s.user_id = u.id
-               WHERE s.token = ? AND s.expires_at > ?""",
-            (cmp_session, now),
-        ).fetchone()
-    if not row:
-        raise HTTPException(401, "Sessão expirada")
-    return dict(row)
+    if cmp_session:
+        with get_conn() as c:
+            row = c.execute(
+                """SELECT u.id, u.email, u.created_at
+                   FROM sessions s
+                   JOIN users u ON s.user_id = u.id
+                   WHERE s.token = ? AND s.expires_at > ?""",
+                (cmp_session, now),
+            ).fetchone()
+        if row:
+            return dict(row)
+    user = get_or_create_default_user()
+    token = create_session(user["id"])
+    set_session_cookie(response, token)
+    return {"id": user["id"], "email": user["email"], "created_at": user["created_at"]}
 
 
 def set_session_cookie(response: Response, token: str, secure: bool = False) -> None:
