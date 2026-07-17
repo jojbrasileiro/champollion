@@ -45,6 +45,26 @@ const legendEl   = $('#speaker-legend');
 const transcript = $('#transcript');
 const searchEl   = $('#search');
 
+// contexto (upload)
+const contextInput = $('#context-input');
+
+// triagem + correção (resultado)
+const reviewBar    = $('#review-bar');
+const reviewCount  = $('#review-count');
+const btnNextFlag  = $('#btn-next-flag');
+const btnToggleFix = $('#btn-toggle-fix');
+const fixPanel     = $('#fix-panel');
+const fixFrom      = $('#fix-from');
+const fixTo        = $('#fix-to');
+const btnFixApply  = $('#btn-fix-apply');
+const fixComment   = $('#fix-comment');
+const btnFixAi     = $('#btn-fix-ai');
+const fixSuggestions = $('#fix-suggestions');
+const wordPopover  = $('#word-popover');
+const wpWord       = $('#wp-word');
+const wpInput      = $('#wp-input');
+const wpApply      = $('#wp-apply');
+
 // trim (corte de início/fim)
 const tlHandleStart = $('#tl-handle-start');
 const tlHandleEnd   = $('#tl-handle-end');
@@ -83,6 +103,9 @@ let activeIdx = -1;
 let autoScroll = true;
 let showTimestamps = true;
 let expiryTimer = null;
+let flaggedIdx = [];     // índices de segments com palavra incerta ainda presente
+let flagNavPos = -1;     // posição atual na navegação de pontos incertos
+let popoverWord = null;  // palavra ancorada no popover de correção
 // modo fixo: apenas o pipeline com diarização (AssemblyAI)
 const currentQuality = 'equilibrado';
 
@@ -329,6 +352,7 @@ async function runRealPipeline(file) {
   const form = new FormData();
   form.append('file', file);
   form.append('quality_mode', currentQuality);
+  form.append('context', (contextInput && contextInput.value || '').trim());
   const elapsedStart = performance.now();
   const tick = setInterval(() => {
     procEl.textContent = fmtTime((performance.now() - elapsedStart) / 1000);
@@ -489,6 +513,8 @@ function finishReal(displayName, jobId, data) {
   renderTrimHandles();
   renderTranscript();
   updateReprocessVisibility();
+  resetFixUI();
+  updateReviewBar();
   show(screenResult);
 
   // marca ativo na sidebar
@@ -511,9 +537,12 @@ function renderSpeakerLegend() {
   currentSpeakers.forEach((s, i) => {
     const pill = document.createElement('div');
     pill.className = 'legend-pill';
+    const unconfirmed = isUnconfirmed(s.name);
+    if (unconfirmed) pill.classList.add('unconfirmed');
     pill.dataset.idx = i;
     pill.innerHTML = `
       <span class="legend-dot" style="background:${s.color}"></span>
+      ${unconfirmed ? '<span class="legend-flag" title="a IA não identificou este interlocutor — clique no nome para nomeá-lo">⚠</span>' : ''}
       <span class="legend-name" title="clique para renomear">${escapeHtml(s.name)}</span>
       <span class="legend-pct">${s.pct}%</span>
     `;
@@ -562,9 +591,12 @@ function applyRename(oldName, newName, idx) {
   renderSpeakerLegend();
   renderTimeline();
   renderTranscript(searchEl.value);
+  updateReviewBar();
   if (currentSegments[activeIdx]) {
     nowSpeaker.textContent = currentSegments[activeIdx].speaker;
   }
+  // persiste globalmente como correção — sobrevive ao reprocessamento
+  applyReplacement(oldName, newName, { type: 'speaker', silent: true });
 }
 
 // ---------- reprocessar ----------
@@ -751,6 +783,251 @@ function renderTimeline() {
   tlEl.appendChild(playhead);
 }
 
+// ============================================================
+//  TRIAGEM — palavras incertas + speakers sem nome
+// ============================================================
+function normWord(w) {
+  return (w || '').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+}
+function isUnconfirmed(name) {
+  return /^speaker\s*\d+$/i.test((name || '').trim());
+}
+
+// palavras incertas do STT que AINDA aparecem no texto atual do segment
+function segmentFlagWords(seg) {
+  const lc = seg && seg.low_conf;
+  if (!lc || !lc.length) return [];
+  const present = new Set((seg.text || '').split(/\s+/).map(normWord).filter(Boolean));
+  const set = new Set(lc.map(normWord));
+  return [...set].filter(w => w && present.has(w));
+}
+
+// destaca as palavras incertas no texto (sem busca ativa)
+function highlightUncertain(text, wordSet) {
+  return text.split(/(\s+)/).map(tok => {
+    if (!tok || /^\s+$/.test(tok)) return escapeHtml(tok);
+    const norm = normWord(tok);
+    if (norm && wordSet.has(norm)) {
+      return `<span class="uncertain" data-word="${escapeHtml(norm)}">${escapeHtml(tok)}</span>`;
+    }
+    return escapeHtml(tok);
+  }).join('');
+}
+
+function updateReviewBar() {
+  if (!reviewBar) return;
+  flaggedIdx = [];
+  let wordCount = 0;
+  currentSegments.forEach((seg, i) => {
+    const flags = segmentFlagWords(seg);
+    if (flags.length) { flaggedIdx.push(i); wordCount += flags.length; }
+  });
+  const unconfirmed = currentSpeakers.filter(s => isUnconfirmed(s.name)).length;
+  flagNavPos = -1;
+
+  const parts = [];
+  if (wordCount) parts.push(`${wordCount} palavra${wordCount > 1 ? 's' : ''} incerta${wordCount > 1 ? 's' : ''}`);
+  if (unconfirmed) parts.push(`${unconfirmed} interlocutor${unconfirmed > 1 ? 'es' : ''} sem nome`);
+
+  const clean = parts.length === 0;
+  reviewBar.classList.toggle('clean', clean);
+  reviewCount.textContent = clean
+    ? 'nada sinalizado — a IA ficou confiante'
+    : `${parts.join(' · ')} a revisar`;
+  if (btnNextFlag) btnNextFlag.hidden = flaggedIdx.length === 0;
+  reviewBar.hidden = false;
+}
+
+function goToNextFlag() {
+  if (!flaggedIdx.length) return;
+  flagNavPos = (flagNavPos + 1) % flaggedIdx.length;
+  const idx = flaggedIdx[flagNavPos];
+  $$('.segment.flag-focus').forEach(el => el.classList.remove('flag-focus'));
+  const el = transcript.querySelector(`.segment[data-idx="${idx}"]`);
+  if (el) {
+    el.classList.add('flag-focus');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+// ---------- popover de correção rápida ----------
+function openWordPopover(spanEl, word) {
+  popoverWord = word;
+  wpWord.textContent = word;
+  wpInput.value = '';
+  wordPopover.hidden = false;
+  const r = spanEl.getBoundingClientRect();
+  const pw = 280;
+  let left = r.left;
+  left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+  let top = r.bottom + 8;
+  // se não couber abaixo, abre acima
+  if (top + 120 > window.innerHeight) top = Math.max(12, r.top - 128);
+  wordPopover.style.left = `${left}px`;
+  wordPopover.style.top = `${top}px`;
+  setTimeout(() => wpInput.focus(), 20);
+}
+function closeWordPopover() {
+  wordPopover.hidden = true;
+  popoverWord = null;
+}
+
+// ============================================================
+//  CORREÇÃO GLOBAL — aplica em toda a conversa
+// ============================================================
+async function applyReplacement(from, to, opts = {}) {
+  if (!currentJob) return false;
+  const type = opts.type || 'replace';
+  try {
+    const r = await fetch(`/api/jobs/${currentJob.id}/corrections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, from, to }),
+    });
+    if (r.status === 409) {
+      flashReview('nenhum trecho corresponde');
+      return false;
+    }
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      throw new Error(d.detail || `status ${r.status}`);
+    }
+    const data = await r.json();
+    refreshFromServer(data);
+    if (!opts.silent) flashReview(`${data.count} trecho${data.count > 1 ? 's' : ''} corrigido${data.count > 1 ? 's' : ''}`);
+    return true;
+  } catch (err) {
+    flashReview(`falha: ${err.message}`);
+    return false;
+  }
+}
+
+// atualiza segments/speakers a partir da resposta do servidor e re-renderiza
+function refreshFromServer(data) {
+  if (data.speakers) {
+    currentSpeakers = data.speakers.map((s, i) => ({
+      name: s.name,
+      color: `var(--sp-${(i % 5) + 1})`,
+      seconds: s.seconds,
+      pct: s.pct,
+    }));
+  }
+  if (data.segments) {
+    currentSegments = data.segments.map((s, i) => ({ ...s, idx: i }));
+  }
+  renderSpeakerLegend();
+  renderTimeline();
+  renderTranscript(searchEl.value);
+  updateReviewBar();
+}
+
+function flashReview(msg) {
+  if (!reviewCount) return;
+  const prev = reviewCount.textContent;
+  reviewCount.textContent = msg;
+  setTimeout(() => { if (flaggedIdx !== null) updateReviewBar(); }, 1800);
+}
+
+async function requestAiCorrections() {
+  if (!currentJob) return;
+  const comment = (fixComment.value || '').trim();
+  if (!comment) { fixComment.focus(); return; }
+  const original = btnFixAi.innerHTML;
+  btnFixAi.disabled = true;
+  btnFixAi.textContent = 'analisando…';
+  fixSuggestions.innerHTML = '';
+  try {
+    const r = await fetch(`/api/jobs/${currentJob.id}/suggest-corrections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment }),
+    });
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    const data = await r.json();
+    renderSuggestions(data.suggestions || []);
+  } catch (err) {
+    fixSuggestions.innerHTML = `<div class="fix-empty">falha: ${escapeHtml(err.message)}</div>`;
+  } finally {
+    btnFixAi.disabled = false;
+    btnFixAi.innerHTML = original;
+  }
+}
+
+function renderSuggestions(list) {
+  fixSuggestions.innerHTML = '';
+  if (!list.length) {
+    fixSuggestions.innerHTML = '<div class="fix-empty">a IA não encontrou correções seguras para aplicar.</div>';
+    return;
+  }
+  fixSuggestions.innerHTML = '<div class="fix-note">confirme as correções — cada uma vale para a conversa inteira:</div>';
+  list.forEach(s => {
+    const el = document.createElement('div');
+    el.className = 'fix-suggestion';
+    el.innerHTML = `
+      <div class="fix-suggestion-body">
+        <div class="fix-suggestion-change">
+          <span class="fix-suggestion-from">${escapeHtml(s.from)}</span>
+          <span>→</span>
+          <span class="fix-suggestion-to">${escapeHtml(s.to)}</span>
+        </div>
+        ${s.reason ? `<div class="fix-suggestion-reason">${escapeHtml(s.reason)}</div>` : ''}
+      </div>
+      <span class="fix-suggestion-count">${s.count} trecho${s.count > 1 ? 's' : ''}</span>
+      <button type="button" class="btn-mini btn-primary-mini">aplicar</button>
+    `;
+    el.querySelector('button').addEventListener('click', async () => {
+      const ok = await applyReplacement(s.from, s.to, { silent: true });
+      if (ok) el.remove();
+    });
+    fixSuggestions.appendChild(el);
+  });
+}
+
+function resetFixUI() {
+  if (!fixPanel) return;
+  fixPanel.hidden = true;
+  btnToggleFix.classList.remove('active');
+  fixFrom.value = ''; fixTo.value = ''; fixComment.value = '';
+  fixSuggestions.innerHTML = '';
+  closeWordPopover();
+}
+
+function bindReview() {
+  btnNextFlag.addEventListener('click', goToNextFlag);
+  btnToggleFix.addEventListener('click', () => {
+    const open = fixPanel.hidden;
+    fixPanel.hidden = !open;
+    btnToggleFix.classList.toggle('active', open);
+  });
+  btnFixApply.addEventListener('click', async () => {
+    const from = (fixFrom.value || '').trim();
+    const to = (fixTo.value || '').trim();
+    if (!from || !to) return;
+    const ok = await applyReplacement(from, to);
+    if (ok) { fixFrom.value = ''; fixTo.value = ''; }
+  });
+  btnFixAi.addEventListener('click', requestAiCorrections);
+
+  // popover
+  wpApply.addEventListener('click', async () => {
+    const to = (wpInput.value || '').trim();
+    if (!to || !popoverWord) return;
+    const from = popoverWord;
+    closeWordPopover();
+    await applyReplacement(from, to);
+  });
+  wpInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); wpApply.click(); }
+    else if (e.key === 'Escape') closeWordPopover();
+  });
+  document.addEventListener('click', (e) => {
+    if (wordPopover.hidden) return;
+    if (wordPopover.contains(e.target) || e.target.closest('.uncertain')) return;
+    closeWordPopover();
+  });
+  window.addEventListener('scroll', () => { if (!wordPopover.hidden) closeWordPopover(); }, true);
+}
+
 // ---------- render: transcrição ----------
 function renderTranscript(filter = '') {
   transcript.innerHTML = '';
@@ -780,10 +1057,15 @@ function renderTranscript(filter = '') {
     div.className = 'segment';
     if (!inTrim) div.classList.add('trimmed');
     div.dataset.idx = i;
-    let text = escapeHtml(seg.text);
+    let text;
     if (q) {
       const re = new RegExp(`(${escapeRegex(q)})`, 'gi');
-      text = text.replace(re, '<mark>$1</mark>');
+      text = escapeHtml(seg.text).replace(re, '<mark>$1</mark>');
+    } else {
+      const flags = segmentFlagWords(seg);
+      text = flags.length
+        ? highlightUncertain(seg.text, new Set(flags))
+        : escapeHtml(seg.text);
     }
     div.innerHTML = `
       <div class="seg-head">
@@ -799,13 +1081,19 @@ function renderTranscript(filter = '') {
       </div>
       <div class="seg-text">${text}</div>
     `;
-    // clique no corpo do segment = seek; clique nos pins não propaga
+    // clique no corpo do segment = seek; pins e palavras incertas não propagam
     div.addEventListener('click', (e) => {
       const pin = e.target.closest('.pin');
       if (pin) {
         e.stopPropagation();
         if (pin.dataset.action === 'trim-start') setTrimStartAt(seg);
         else if (pin.dataset.action === 'trim-end') setTrimEndAt(seg);
+        return;
+      }
+      const flagged = e.target.closest('.uncertain');
+      if (flagged) {
+        e.stopPropagation();
+        openWordPopover(flagged, flagged.dataset.word);
         return;
       }
       seekTo(seg.start, i);
@@ -1296,4 +1584,5 @@ bindPlayerSync();
 bindToolbar();
 bindActions();
 bindTrimHandles();
+bindReview();
 boot();

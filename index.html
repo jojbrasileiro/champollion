@@ -108,6 +108,26 @@
         </p>
       </div>
 
+      <details class="context-box" id="context-box">
+        <summary class="context-summary">
+          <span class="context-summary-main">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            Contexto para a IA <span class="context-optional">opcional</span>
+          </span>
+          <span class="context-chevron">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </summary>
+        <div class="context-body">
+          <p class="context-hint">
+            Diga a marca, os participantes e siglas do encontro. A IA usa isso para
+            grafar nomes corretos e corrigir termos que o áudio distorceu.
+          </p>
+          <textarea id="context-input" class="context-input" maxlength="4000"
+            placeholder="Ex.: Marca: Natura. Apresentadoras: Laura e Bruna. Siglas: NPS, CAC."></textarea>
+        </div>
+      </details>
+
       <div class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept="video/*" hidden />
         <div class="dropzone-inner">
@@ -296,12 +316,63 @@
               <button class="toggle active" data-toggle="autoscroll">auto-scroll</button>
             </div>
           </div>
+
+          <!-- barra de triagem: pontos que a IA marcou como incertos -->
+          <div class="review-bar" id="review-bar" hidden>
+            <div class="review-status">
+              <span class="review-dot"></span>
+              <span id="review-count">—</span>
+            </div>
+            <div class="review-actions">
+              <button type="button" class="btn-mini" id="btn-next-flag">
+                próximo ponto
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <button type="button" class="btn-mini btn-fix-toggle" id="btn-toggle-fix">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                corrigir
+              </button>
+            </div>
+          </div>
+
+          <!-- painel de correção global -->
+          <div class="fix-panel" id="fix-panel" hidden>
+            <div class="fix-block">
+              <div class="fix-block-title">trocar um termo em toda a conversa</div>
+              <div class="fix-row">
+                <input type="text" id="fix-from" class="fix-input" placeholder="como está" maxlength="120" />
+                <span class="fix-arrow">→</span>
+                <input type="text" id="fix-to" class="fix-input" placeholder="como deveria ser" maxlength="120" />
+                <button type="button" class="btn-mini btn-primary-mini" id="btn-fix-apply">aplicar</button>
+              </div>
+            </div>
+            <div class="fix-block">
+              <div class="fix-block-title">ou descreva o erro e a IA propõe as correções</div>
+              <textarea id="fix-comment" class="fix-comment" maxlength="600"
+                placeholder="Ex.: a marca é Natura, o áudio entendeu 'natura' como 'natureza' em vários trechos."></textarea>
+              <button type="button" class="btn-mini" id="btn-fix-ai">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 14.5L3 21l6.5-1.5"/><path d="M14.5 9.5L21 3l-1.5 6.5"/></svg>
+                pedir correção à IA
+              </button>
+              <div class="fix-suggestions" id="fix-suggestions"></div>
+            </div>
+          </div>
+
           <div class="transcript" id="transcript"></div>
         </div>
       </div>
     </section>
 
   </main>
+</div>
+
+<!-- popover de correção rápida ao clicar numa palavra incerta -->
+<div class="word-popover" id="word-popover" hidden>
+  <div class="word-popover-head">corrigir <b id="wp-word">—</b> em toda a conversa</div>
+  <div class="word-popover-row">
+    <input type="text" id="wp-input" class="fix-input" maxlength="120" placeholder="como deveria ser" />
+    <button type="button" class="btn-mini btn-primary-mini" id="wp-apply">trocar</button>
+  </div>
 </div>
 
 <script src="app.js"></script>

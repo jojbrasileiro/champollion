@@ -37,6 +37,13 @@ class Settings:
     # Deepgram não cobra requisições que não foram processadas.
     STT_MAX_RETRIES: int = int(os.getenv("STT_MAX_RETRIES", "2"))
 
+    # Flag de incerteza: só marcamos palavras que o STT REALMENTE errou.
+    # Threshold estrito (confidence 0..1) + teto global de flags — ranqueamos
+    # pelas piores e mostramos no máximo STT_MAX_FLAGS por transcrição, pra não
+    # afogar o usuário (um limiar fixo sozinho marca centenas de palavras).
+    STT_LOW_CONF_THRESHOLD: float = float(os.getenv("STT_LOW_CONF_THRESHOLD", "0.30"))
+    STT_MAX_FLAGS: int = int(os.getenv("STT_MAX_FLAGS", "25"))
+
     PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 
 

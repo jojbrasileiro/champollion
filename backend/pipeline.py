@@ -10,6 +10,7 @@ Convenção de eventos:
 """
 import asyncio
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -57,12 +58,18 @@ async def run_pipeline(job: Job) -> None:
         def _llm_progress(done: int, total: int) -> None:
             job.emit("llm_progress", {"done": done, "total": total})
 
-        cleaned = await clean_segments(merged_segments, on_progress=_llm_progress)
+        context = (job.context or "").strip()
+        cleaned = await clean_segments(
+            merged_segments, on_progress=_llm_progress, context=context,
+        )
 
         # 3b) inferência de nomes a partir do contexto
-        name_map = await infer_speaker_names(cleaned)
+        name_map = await infer_speaker_names(cleaned, context=context)
         if name_map:
             cleaned = _apply_name_map(cleaned, name_map)
+
+        # 3c) reduz as flags de incerteza às piores (estrito + teto global)
+        cap_uncertainty_flags(cleaned)
 
         # legenda é SEMPRE derivada dos segments finais — nunca de cópia anterior
         speakers = speakers_from_segments(cleaned)
@@ -80,7 +87,8 @@ async def run_pipeline(job: Job) -> None:
             "speakers": speakers,
         })
 
-        _save_result(job, duration, cleaned, speakers, raw_segments, name_map, processing_seconds)
+        _save_result(job, duration, cleaned, speakers, raw_segments, name_map,
+                     processing_seconds, context)
         _persist_status(job, processing_seconds)
     except Exception as exc:
         job.status = "error"
@@ -194,6 +202,16 @@ def merge_close_segments(
         if can_merge:
             cur["end"] = nxt["end"]
             cur["text"] = f"{cur['text'].rstrip()} {nxt['text'].lstrip()}".strip()
+            # une as palavras incertas dos fragmentos fundidos (dedup por palavra,
+            # mantendo o menor confidence). Tolera formato antigo (lista de strings).
+            if nxt.get("low_conf"):
+                by_word: dict[str, float] = {}
+                for w, c in _lc_pairs(cur.get("low_conf")):
+                    by_word[w] = c
+                for w, c in _lc_pairs(nxt.get("low_conf")):
+                    if w not in by_word or c < by_word[w]:
+                        by_word[w] = c
+                cur["low_conf"] = [{"w": w, "c": c} for w, c in by_word.items()]
             cur_indices.add(i)
         else:
             out.append(cur)
@@ -206,6 +224,115 @@ def merge_close_segments(
     for i, s in enumerate(out):
         s["id"] = i
     return out
+
+
+def _lc_pairs(low_conf) -> "list[tuple[str, float]]":
+    """Normaliza low_conf para (palavra, confidence), tolerando o formato antigo
+    (lista de strings, sem confidence) e o novo (lista de {w, c})."""
+    out = []
+    for item in low_conf or []:
+        if isinstance(item, dict):
+            w, c = item.get("w"), item.get("c", 0.0)
+        else:
+            w, c = item, 0.0
+        if w:
+            out.append((w, c))
+    return out
+
+
+def _norm_word(w: str) -> str:
+    return re.sub(r"^[^0-9A-Za-zÀ-ÿ]+|[^0-9A-Za-zÀ-ÿ]+$", "", (w or "").lower())
+
+
+def cap_uncertainty_flags(
+    segments: list[dict],
+    max_flags: int = None,
+    threshold: float = None,
+) -> list[dict]:
+    """Reduz as flags de incerteza ao que REALMENTE importa: converte o low_conf
+    de cada segment (lista de {w,c}) numa lista enxuta de palavras (strings).
+
+    Só entram palavras que (a) estão abaixo do limiar, (b) ainda aparecem no texto
+    final (a limpeza pode tê-las removido) e (c) estão entre as `max_flags` piores
+    de TODA a conversa. Assim marcamos dezenas, não centenas. In-place + retorna.
+    """
+    if max_flags is None:
+        max_flags = settings.STT_MAX_FLAGS
+    if threshold is None:
+        threshold = settings.STT_LOW_CONF_THRESHOLD
+
+    candidates: list[tuple[float, int, str]] = []  # (confidence, seg_idx, word)
+    for i, seg in enumerate(segments):
+        lc = seg.get("low_conf")
+        if not lc:
+            continue
+        present = {_norm_word(t) for t in (seg.get("text") or "").split()}
+        for item in lc:
+            # aceita tanto {w,c} quanto string (compat com dados antigos)
+            if isinstance(item, dict):
+                w, c = item.get("w"), item.get("c", 0.0)
+            else:
+                w, c = item, 0.0
+            if not w or c >= threshold:
+                continue
+            if w in present:
+                candidates.append((c, i, w))
+
+    candidates.sort(key=lambda t: t[0])  # piores (menor confidence) primeiro
+    keep: dict[int, set] = {}
+    for c, i, w in candidates[:max(0, max_flags)]:
+        keep.setdefault(i, set()).add(w)
+
+    for i, seg in enumerate(segments):
+        if "low_conf" in seg or i in keep:
+            seg["low_conf"] = sorted(keep.get(i, set()))
+    return segments
+
+
+def _apply_one_correction(segments: list[dict], corr: dict) -> int:
+    """Aplica UMA correção global sobre os segments (in-place). Devolve quantos
+    trechos foram alterados. Tipos:
+      - replace: troca de palavra/termo em TODO o texto (case-insensitive,
+        respeitando fronteiras de palavra).
+      - speaker: renomeia um speaker em toda a conversa.
+    """
+    ctype = corr.get("type", "replace")
+    frm = (corr.get("from") or "").strip()
+    to = (corr.get("to") or "").strip()
+    if not frm or not to or frm == to:
+        return 0
+
+    if ctype == "speaker":
+        count = 0
+        for s in segments:
+            if s.get("speaker") == frm:
+                s["speaker_id"] = s.get("speaker_id", frm)
+                s["speaker"] = to
+                count += 1
+        return count
+
+    # replace de termo no texto
+    pattern = re.compile(rf"(?<!\w){re.escape(frm)}(?!\w)", re.IGNORECASE)
+    total = 0
+    for s in segments:
+        new_text, n = pattern.subn(to, s.get("text") or "")
+        if n:
+            s["text"] = new_text
+            total += n
+    return total
+
+
+def apply_corrections(
+    segments: list[dict], corrections: "list[dict] | None",
+) -> tuple[list[dict], int]:
+    """Re-aplica a camada de correções sobre os segments. Idempotente o bastante
+    pra rodar depois de todo reprocessamento. Devolve (segments, total_alterado)."""
+    if not corrections:
+        return segments, 0
+    total = 0
+    for corr in corrections:
+        total += _apply_one_correction(segments, corr)
+    return segments, total
 
 
 def _apply_name_map(segments: list[dict], name_map: dict[str, str]) -> list[dict]:
@@ -240,6 +367,7 @@ def _save_result(
     raw_segments: list[dict],
     name_map: dict[str, str],
     processing_seconds: float,
+    context: str = "",
 ) -> None:
     payload = {
         "duration": duration,
@@ -248,6 +376,8 @@ def _save_result(
         "speakers": speakers,
         "raw_segments": raw_segments,   # base para reprocessamento barato
         "name_map": name_map,
+        "context": context,             # contexto do usuário (marca/participantes)
+        "corrections": [],              # camada de correções globais (Fase 4)
         "filename": job.filename,
     }
     (job.source_path.parent / "result.json").write_text(

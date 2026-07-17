@@ -58,6 +58,33 @@ RESPONSE: JSON {"segments": [{"id": <int>, "text": "<cleaned>"}]} with
 EXACTLY the same ids that were received (no more, no less)."""
 
 
+def _context_block(context: str | None) -> str:
+    """Bloco opcional injetado no prompt de limpeza quando o usuário forneceu
+    contexto (marca, participantes, siglas). Abre uma EXCEÇÃO estreita à regra
+    inviolável: só permite trocar palavras que sejam claramente homófonas de um
+    termo listado. Sem contexto, retorna string vazia (comportamento original)."""
+    context = (context or "").strip()
+    if not context:
+        return ""
+    return (
+        "\n\nREVIEWER CONTEXT for THIS recording (brands, participant names, "
+        "acronyms, jargon):\n"
+        f"{context}\n\n"
+        "GLOSSARY EXCEPTION to the INVIOLABLE RULE: when a word in the original "
+        "text is clearly a mis-hearing (near-homophone) of a term listed in the "
+        "reviewer context above, you MAY replace it with the correct term — even "
+        "though that term is not literally present in the original id. Example: "
+        'context lists "Nubank"; original "novo banco" → "Nubank"; original '
+        '"pigs" → "Pix". Apply ONLY for obvious phonetic matches to listed terms. '
+        "Every OTHER word stays strictly inviolable — do NOT add connectors, "
+        "verbs, synonyms or anything else."
+    )
+
+
+def _clean_system_prompt(context: str | None) -> str:
+    return SYSTEM_PROMPT + _context_block(context)
+
+
 BOUNDARY_PROMPT = """You are identifying the boundaries of an INTERVIEW in
 a Brazilian Portuguese (pt-BR) recording. An interview is a Q&A between
 INTERVIEWERS and an INTERVIEWEE — NOT just "where there is speech".
@@ -168,14 +195,18 @@ def _sample_for_inference(segments: list[dict], max_blocks: int = 240) -> list[d
 async def clean_segments(
     segments: list[dict],
     on_progress: "Callable[[int, int], None] | None" = None,
+    context: str | None = None,
 ) -> list[dict]:
     """Aplica limpeza por LLM em batches PARALELOS (Semaphore).
     Cada batch é independente — paralelizar não muda o resultado por segmento.
-    on_progress(done, total) é chamado a cada batch concluído (callback síncrono)."""
+    on_progress(done, total) é chamado a cada batch concluído (callback síncrono).
+    context: texto opcional do usuário (marca/participantes) — vira glossário."""
     if not settings.OPENROUTER_API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY ausente no .env")
     if not segments:
         return []
+
+    system_prompt = _clean_system_prompt(context)
 
     out = deepcopy(segments)
     batch_size = max(5, settings.LLM_BATCH_SIZE)
@@ -197,7 +228,7 @@ async def clean_segments(
             batch = out[start:end]
             async with sem:
                 try:
-                    result = await _clean_batch(client, batch)
+                    result = await _clean_batch(client, batch, system_prompt)
                 except Exception as exc:
                     print(f"[llm] batch [{start}:{end}] falhou: {exc}")
                     result = None
@@ -218,7 +249,9 @@ async def clean_segments(
     return out
 
 
-async def _clean_batch(client: httpx.AsyncClient, batch: list[dict]) -> dict:
+async def _clean_batch(
+    client: httpx.AsyncClient, batch: list[dict], system_prompt: str = SYSTEM_PROMPT,
+) -> dict:
     payload_in = {
         "segments": [
             {"id": s["id"], "speaker": s["speaker"], "text": s["text"]}
@@ -228,7 +261,7 @@ async def _clean_batch(client: httpx.AsyncClient, batch: list[dict]) -> dict:
     body = {
         "model": settings.OPENROUTER_MODEL,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(payload_in, ensure_ascii=False)},
         ],
         "response_format": {"type": "json_object"},
@@ -299,9 +332,12 @@ def _merge_cleaned(out: list[dict], cleaned: dict, start_idx: int, end_idx: int)
         orig["text"] = new_text
 
 
-async def infer_speaker_names(segments: list[dict]) -> dict[str, str]:
+async def infer_speaker_names(
+    segments: list[dict], context: str | None = None,
+) -> dict[str, str]:
     """Tenta inferir nomes reais dos speakers a partir do contexto.
-    Retorna mapa {'Speaker 0': 'Nome'} (ou id original se incerto)."""
+    Retorna mapa {'Speaker 0': 'Nome'} (ou id original se incerto).
+    context: participantes informados pelo usuário — usados como pista forte."""
     if not settings.OPENROUTER_API_KEY or not segments:
         return {}
 
@@ -315,10 +351,21 @@ async def infer_speaker_names(segments: list[dict]) -> dict[str, str]:
     ]
     transcript = "\n".join(lines)
 
+    system_prompt = NAME_INFERENCE_PROMPT
+    ctx = (context or "").strip()
+    if ctx:
+        system_prompt += (
+            "\n\nREVIEWER CONTEXT — participants/roles the reviewer provided for "
+            "THIS recording. Treat these as STRONG evidence: when the conversation "
+            "supports mapping a Speaker to one of these people, use the provided "
+            "name. Do NOT force a name that the dialogue contradicts.\n"
+            f"{ctx}"
+        )
+
     body = {
         "model": settings.OPENROUTER_MODEL,
         "messages": [
-            {"role": "system", "content": NAME_INFERENCE_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": transcript},
         ],
         "response_format": {"type": "json_object"},
@@ -458,3 +505,90 @@ async def infer_interview_boundaries(
         "end_id": int(end_seg["id"]),
         "reason": (parsed.get("reason") or "").strip()[:280],
     }
+
+
+CORRECTION_PROMPT = """You help a reviewer fix RECURRING transcription errors in
+a Brazilian Portuguese (pt-BR) transcript. The reviewer skims the text and writes
+a short note about what is wrong (e.g. a brand consistently mis-transcribed, a
+name spelled wrong, a term the STT never got right).
+
+Your job: turn that note into a list of GLOBAL find-and-replace corrections that
+should apply to EVERY occurrence in the conversation.
+
+RULES:
+- Only propose replacements you are confident about and that generalize across
+  the whole transcript. Prefer whole words/short phrases.
+- "from" MUST be text that actually appears in the transcript (copy it exactly,
+  respecting how it is written there). "to" is the corrected text.
+- Do NOT paraphrase, summarize, or rewrite sentences. This is term-level
+  correction, not editing. Keep pt-BR.
+- If the note also fits a variant spelling the STT produced, include one entry
+  per distinct "from" variant.
+- If you cannot find anything safe to change, return an empty list.
+
+RESPONSE (strict JSON):
+{"corrections": [{"from": "<exact text in transcript>", "to": "<correct text>",
+  "reason": "<short pt-BR note>"}]}"""
+
+
+async def suggest_corrections(
+    segments: list[dict], comment: str, context: str | None = None,
+) -> list[dict]:
+    """A partir de um comentário do revisor, propõe correções globais (find/replace).
+    NÃO aplica nada — só sugere; o frontend confirma antes de aplicar.
+    Retorna [{from, to, reason}]."""
+    if not settings.OPENROUTER_API_KEY or not segments:
+        return []
+    comment = (comment or "").strip()
+    if not comment:
+        return []
+
+    sample = _sample_for_inference(segments, max_blocks=320)
+    lines = [
+        f"{s['speaker']}: {(s.get('text') or s.get('text_raw') or '').strip()}"
+        for s in sample
+        if (s.get('text') or s.get('text_raw') or '').strip()
+    ]
+    payload = {
+        "reviewer_note": comment,
+        "reviewer_context": (context or "").strip() or None,
+        "transcript": "\n".join(lines),
+    }
+
+    body = {
+        "model": settings.OPENROUTER_MODEL,
+        "messages": [
+            {"role": "system", "content": CORRECTION_PROMPT},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.0,
+    }
+    headers = {
+        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": settings.OPENROUTER_REFERRER,
+        "X-Title": settings.OPENROUTER_APP_NAME,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            resp = await client.post(OPENROUTER_URL, json=body, headers=headers)
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            parsed = _safe_json(content)
+    except Exception as exc:
+        print(f"[llm] sugestão de correções falhou: {exc}")
+        return []
+
+    out: list[dict] = []
+    for item in parsed.get("corrections", []) or []:
+        frm = (item.get("from") or "").strip()
+        to = (item.get("to") or "").strip()
+        if not frm or not to or frm == to:
+            continue
+        out.append({
+            "from": frm[:120],
+            "to": to[:120],
+            "reason": (item.get("reason") or "").strip()[:200],
+        })
+    return out

@@ -166,6 +166,10 @@ def _parse_assemblyai(data: dict) -> tuple[list[dict], list[dict]]:
             "end": float(u.get("end", 0)) / 1000.0,
             "speaker": f"Speaker {idx}",
             "text": (u.get("text") or "").strip(),
+            # palavras que o STT não ouviu bem — base do "ponto a revisar".
+            # guardamos só as abaixo do limiar (não a lista inteira) pra não
+            # inchar o result.json.
+            "low_conf": _low_conf_words(u),
         })
 
     if not segments:
@@ -180,6 +184,33 @@ def _parse_assemblyai(data: dict) -> tuple[list[dict], list[dict]]:
 
     speakers = _summarize_speakers(segments)
     return segments, speakers
+
+
+def _low_conf_words(utterance: dict) -> list[dict]:
+    """Palavras candidatas a incertas: abaixo do limiar, com o confidence junto.
+
+    Guardamos {"w": palavra_normalizada, "c": confidence} porque o teto global
+    de flags (aplicado no pipeline) precisa ranquear as PIORES entre toda a
+    conversa — só o limiar não basta. Deduplicamos por palavra mantendo o menor
+    confidence. Como a limpeza do LLM só REMOVE/reordena (nunca inventa), a
+    palavra que sobreviver ainda aparece no texto final e pode ser destacada por
+    match de string, sem depender de offsets.
+    """
+    threshold = settings.STT_LOW_CONF_THRESHOLD
+    best: dict[str, float] = {}
+    for w in utterance.get("words") or []:
+        try:
+            conf = float(w.get("confidence"))
+        except (TypeError, ValueError):
+            continue
+        if conf >= threshold:
+            continue
+        token = (w.get("text") or "").strip().strip(".,;:!?\"'()[]—–-").lower()
+        if len(token) < 2:  # ignora pontuação e monossílabos ruidosos
+            continue
+        if token not in best or conf < best[token]:
+            best[token] = conf
+    return [{"w": t, "c": round(c, 4)} for t, c in best.items()]
 
 
 def _summarize_speakers(segments: list[dict]) -> list[dict]:

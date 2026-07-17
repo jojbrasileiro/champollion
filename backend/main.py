@@ -41,9 +41,14 @@ from .auth import (
 from .cleanup import cleanup_loop, sweep
 from .db import get_conn, init_db
 from .jobs import Job, store
-from .llm import clean_segments, infer_interview_boundaries, infer_speaker_names
+from .llm import (
+    clean_segments, infer_interview_boundaries, infer_speaker_names,
+    suggest_corrections,
+)
 from .pipeline import (
-    _apply_name_map, merge_close_segments, run_pipeline, speakers_from_segments,
+    _apply_name_map, _apply_one_correction, apply_corrections,
+    cap_uncertainty_flags, merge_close_segments, run_pipeline,
+    speakers_from_segments,
 )
 from .settings import settings
 
@@ -136,12 +141,14 @@ async def list_jobs(user: dict = Depends(current_user)):
 async def create_job(
     file: UploadFile = File(...),
     quality_mode: str = Form("equilibrado"),
+    context: str = Form(""),
     user: dict = Depends(current_user),
 ):
     if not file.filename:
         raise HTTPException(400, "Arquivo sem nome")
     # quality_mode é legado — sempre usamos o pipeline com diarização
     quality_mode = "equilibrado"
+    context = (context or "").strip()[:4000]
     if not (settings.ASSEMBLYAI_API_KEY or settings.DEEPGRAM_API_KEY):
         raise HTTPException(
             400, "Configurar ASSEMBLYAI_API_KEY (ou DEEPGRAM_API_KEY) no .env",
@@ -156,6 +163,7 @@ async def create_job(
         source_path=placeholder,
         user_id=user["id"],
         quality_mode=quality_mode,
+        context=context,
     )
 
     final_dir = settings.DATA_DIR / job.id
@@ -197,9 +205,10 @@ async def get_job(job_id: str, user: dict = Depends(current_user)):
             "error": meta.get("error"),
             "duration": meta.get("duration") or result.get("duration", 0),
             "processing_seconds": meta.get("processing_seconds") or result.get("processing_seconds"),
-            "segments": result.get("segments", []),
+            "segments": cap_uncertainty_flags(result.get("segments", [])),
             "speakers": result.get("speakers", []),
             "trim": result.get("trim"),
+            "context": result.get("context", ""),
             "expires_at": meta["expires_at"],
         }
     return {
@@ -213,6 +222,7 @@ async def get_job(job_id: str, user: dict = Depends(current_user)):
         "segments": [],
         "speakers": [],
         "trim": None,
+        "context": "",
         "expires_at": meta["expires_at"],
     }
 
@@ -303,10 +313,16 @@ async def _run_reprocess(job: Job, data: dict, result_path: Path) -> None:
         def _llm_progress(done: int, total: int) -> None:
             job.emit("llm_progress", {"done": done, "total": total})
 
-        cleaned = await clean_segments(merged_segments, on_progress=_llm_progress)
-        name_map = await infer_speaker_names(cleaned)
+        context = (data.get("context") or "").strip()
+        cleaned = await clean_segments(
+            merged_segments, on_progress=_llm_progress, context=context,
+        )
+        name_map = await infer_speaker_names(cleaned, context=context)
         if name_map:
             cleaned = _apply_name_map(cleaned, name_map)
+        cap_uncertainty_flags(cleaned)
+        # re-aplica a camada de correções globais por cima da limpeza nova
+        cleaned, _ = apply_corrections(cleaned, data.get("corrections"))
         speakers = speakers_from_segments(cleaned)
         job.emit("step", {"key": "llm", "state": "done"})
 
@@ -397,6 +413,94 @@ async def update_trim(
     return {"ok": True, "trim": data.get("trim")}
 
 
+# ---------- correções globais ----------
+@app.post("/api/jobs/{job_id}/corrections")
+async def add_correction(
+    job_id: str, payload: dict, user: dict = Depends(current_user),
+):
+    """Aplica UMA correção global e a persiste na camada de correções do job.
+    body: {type: "replace"|"speaker", from, to}. A correção passa a ser
+    re-aplicada em todo reprocessamento."""
+    _load_job_meta(job_id, user["id"])
+    result_path = settings.DATA_DIR / job_id / "result.json"
+    if not result_path.exists():
+        raise HTTPException(404, "Resultado ainda não disponível")
+    data = json.loads(result_path.read_text(encoding="utf-8"))
+
+    ctype = (payload.get("type") or "replace").strip()
+    frm = (payload.get("from") or "").strip()
+    to = (payload.get("to") or "").strip()
+    if ctype not in ("replace", "speaker"):
+        raise HTTPException(400, "type inválido")
+    if not frm or not to:
+        raise HTTPException(400, "from/to obrigatórios")
+    if frm == to:
+        raise HTTPException(400, "from e to são iguais")
+
+    corr = {"type": ctype, "from": frm[:120], "to": to[:120]}
+    segments = data.get("segments") or []
+    count = _apply_one_correction(segments, corr)
+    if count == 0:
+        raise HTTPException(409, "Nenhum trecho corresponde — nada foi alterado")
+
+    corr["count"] = count
+    data.setdefault("corrections", []).append(corr)
+    data["segments"] = segments
+    data["speakers"] = speakers_from_segments(segments)
+    result_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8",
+    )
+
+    # mantém o job em memória em sincronia, se existir
+    job_mem = store.get(job_id)
+    if job_mem is not None:
+        job_mem.segments = segments
+        job_mem.speakers = data["speakers"]
+
+    return {
+        "ok": True,
+        "count": count,
+        "segments": segments,
+        "speakers": data["speakers"],
+        "corrections": data["corrections"],
+    }
+
+
+@app.post("/api/jobs/{job_id}/suggest-corrections")
+async def suggest_corrections_endpoint(
+    job_id: str, payload: dict, user: dict = Depends(current_user),
+):
+    """A partir de um comentário do revisor, a IA propõe correções globais.
+    NÃO aplica nada — devolve sugestões com contagem de ocorrências para o
+    usuário confirmar."""
+    _load_job_meta(job_id, user["id"])
+    data = _load_result_from_disk(job_id) or {}
+    segments = data.get("segments") or []
+    if not segments:
+        raise HTTPException(409, "Job ainda sem segments processados")
+
+    comment = (payload.get("comment") or "").strip()
+    if not comment:
+        raise HTTPException(400, "Comentário vazio")
+
+    suggestions = await suggest_corrections(
+        segments, comment, context=data.get("context"),
+    )
+    # anota quantas ocorrências cada sugestão realmente atinge no texto atual
+    enriched = []
+    for s in suggestions:
+        count = _count_occurrences(segments, s["from"])
+        if count == 0:
+            continue
+        enriched.append({**s, "count": count})
+    return {"suggestions": enriched}
+
+
+def _count_occurrences(segments: list[dict], frm: str) -> int:
+    pattern = re.compile(rf"(?<!\w){re.escape(frm)}(?!\w)", re.IGNORECASE)
+    return sum(len(pattern.findall(s.get("text") or "")) for s in segments)
+
+
 # ---------- SSE de progresso ----------
 @app.get("/api/jobs/{job_id}/events")
 async def stream_events(job_id: str, request: Request, user: dict = Depends(current_user)):
@@ -459,9 +563,10 @@ def _job_to_dict(job, meta: dict) -> dict:
         "error": job.error,
         "duration": job.duration,
         "processing_seconds": meta.get("processing_seconds"),
-        "segments": job.segments,
+        "segments": cap_uncertainty_flags(job.segments),
         "speakers": job.speakers,
         "trim": trim,
+        "context": (result or {}).get("context", job.context if hasattr(job, "context") else ""),
         "expires_at": meta["expires_at"],
     }
 
