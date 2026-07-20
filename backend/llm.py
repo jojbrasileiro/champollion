@@ -21,8 +21,10 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 SYSTEM_PROMPT = """Task: clean the text of each transcription segment so it
 reads as natural professional dialogue, without inventing anything. Input and
 output are JSON with {id, text}; speaker and timestamps come from outside and
-must NOT change. The conversation language is Brazilian Portuguese (pt-BR);
-the cleaned output stays in pt-BR.
+must NOT change. By DEFAULT the conversation language is Brazilian Portuguese
+(pt-BR) and the cleaned output stays in pt-BR — UNLESS the reviewer context
+below explicitly requests a different output language, in which case follow
+that instruction instead.
 
 INVIOLABLE RULE — the cleaned text of an id may contain ONLY words present in
 the original text of THAT id. You MAY remove, reorder, and trim words. You
@@ -38,7 +40,8 @@ ALWAYS PRESERVE:
 - Proper nouns, companies, brands, acronyms, product names.
 - Numbers, values, dates, percentages (a digit stays a digit).
 - Technical terms and domain jargon.
-- The original pt-BR language.
+- The conversation's language (pt-BR by default, or whatever the reviewer
+  context specifies).
 
 EDIT WHEN THE NEED IS CLEAR:
 - Fillers and crutches (pt-BR examples): "né", "tipo", "tipo assim", "ééé",
@@ -68,8 +71,10 @@ def _context_block(context: str | None) -> str:
         return ""
     return (
         "\n\nREVIEWER CONTEXT for THIS recording (brands, participant names, "
-        "acronyms, jargon):\n"
+        "acronyms, jargon, and optionally the desired output language):\n"
         f"{context}\n\n"
+        "LANGUAGE: if the reviewer context above states a language, use it for "
+        "the cleaned output instead of the pt-BR default. Otherwise keep pt-BR.\n\n"
         "GLOSSARY EXCEPTION to the INVIOLABLE RULE: when a word in the original "
         "text is clearly a mis-hearing (near-homophone) of a term listed in the "
         "reviewer context above, you MAY replace it with the correct term — even "
@@ -149,8 +154,9 @@ the start, USE THE INTERVIEWEE'S first_appearance_sec as a strong anchor —
 that signal is more reliable than text alone."""
 
 
-NAME_INFERENCE_PROMPT = """You are analyzing a Brazilian Portuguese (pt-BR)
-meeting transcript where speakers are labeled "Speaker 0", "Speaker 1", etc.
+NAME_INFERENCE_PROMPT = """You are analyzing a meeting transcript (Brazilian
+Portuguese / pt-BR by default, unless the reviewer context states another
+language) where speakers are labeled "Speaker 0", "Speaker 1", etc.
 
 Task: identify each speaker's REAL NAME from conversation context (greetings,
 direct mentions, introductions).
@@ -358,7 +364,9 @@ async def infer_speaker_names(
             "\n\nREVIEWER CONTEXT — participants/roles the reviewer provided for "
             "THIS recording. Treat these as STRONG evidence: when the conversation "
             "supports mapping a Speaker to one of these people, use the provided "
-            "name. Do NOT force a name that the dialogue contradicts.\n"
+            "name. Do NOT force a name that the dialogue contradicts. If this "
+            "context also states a language, the transcript may be in that "
+            "language instead of pt-BR.\n"
             f"{ctx}"
         )
 
@@ -508,9 +516,10 @@ async def infer_interview_boundaries(
 
 
 CORRECTION_PROMPT = """You help a reviewer fix RECURRING transcription errors in
-a Brazilian Portuguese (pt-BR) transcript. The reviewer skims the text and writes
-a short note about what is wrong (e.g. a brand consistently mis-transcribed, a
-name spelled wrong, a term the STT never got right).
+a transcript (pt-BR by default, unless the reviewer context states another
+language). The reviewer skims the text and writes a short note about what is
+wrong (e.g. a brand consistently mis-transcribed, a name spelled wrong, a term
+the STT never got right).
 
 Your job: turn that note into a list of GLOBAL find-and-replace corrections that
 should apply to EVERY occurrence in the conversation.
@@ -521,14 +530,14 @@ RULES:
 - "from" MUST be text that actually appears in the transcript (copy it exactly,
   respecting how it is written there). "to" is the corrected text.
 - Do NOT paraphrase, summarize, or rewrite sentences. This is term-level
-  correction, not editing. Keep pt-BR.
+  correction, not editing. Keep the transcript's original language.
 - If the note also fits a variant spelling the STT produced, include one entry
   per distinct "from" variant.
 - If you cannot find anything safe to change, return an empty list.
 
 RESPONSE (strict JSON):
 {"corrections": [{"from": "<exact text in transcript>", "to": "<correct text>",
-  "reason": "<short pt-BR note>"}]}"""
+  "reason": "<short note explaining the correction>"}]}"""
 
 
 async def suggest_corrections(
