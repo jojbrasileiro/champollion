@@ -8,7 +8,7 @@ load_dotenv()
 class Settings:
     # STT primário (modo equilibrado) — AssemblyAI Universal
     ASSEMBLYAI_API_KEY: str = os.getenv("ASSEMBLYAI_API_KEY", "")
-    ASSEMBLYAI_MODEL: str = os.getenv("ASSEMBLYAI_MODEL", "universal-3-pro")
+    ASSEMBLYAI_MODEL: str = os.getenv("ASSEMBLYAI_MODEL", "universal-3-5-pro")
 
     # STT legado, mantido como fallback opcional
     DEEPGRAM_API_KEY: str = os.getenv("DEEPGRAM_API_KEY", "")
